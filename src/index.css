@@ -1,0 +1,55 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: light;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --sheet: #e9ede6;
+  --paper: #fafaf6;
+  --ink: #1c2540;
+  --ink-soft: #4d5873;
+  --rule: #c3cabd;
+  --cobalt: #2d3cf0;
+  --cobalt-deep: #2230c4;
+  --marker: #f7e04b;
+  --danger: #b92d1a;
+  --ok: #1b6f46;
+  --font-display: 'Black Han Sans', 'IBM Plex Sans KR', sans-serif;
+  --font-body: 'IBM Plex Sans KR', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+}
+
+body {
+  font-family: var(--font-body);
+  background: var(--sheet);
+  color: var(--ink);
+  min-height: 100vh;
+  line-height: 1.6;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--marker);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 2px;
+}
