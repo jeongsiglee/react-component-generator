@@ -64,6 +64,8 @@ export function ComponentCard({ component, onRemove, onRegenerate, isLoading }: 
           className="tab"
           aria-pressed={activeTab === 'preview'}
           onClick={() => setActiveTab('preview')}
+          // 생성 중인 코드는 미완성이라 컴파일하면 매번 구문 오류만 난다.
+          disabled={component.status === 'streaming'}
         >
           미리보기
         </button>

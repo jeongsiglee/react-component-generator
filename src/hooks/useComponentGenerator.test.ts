@@ -142,6 +142,32 @@ describe('useComponentGenerator 스트리밍', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
   });
 
+  it('생성 중 delta가 계속 와도 localStorage 쓰기를 반복하지 않는다', async () => {
+    const stream = controlledStream();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body: stream.body }));
+    const { result } = renderHook(() => useComponentGenerator());
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+
+    act(() => {
+      void result.current.generate('카드', undefined, 'google');
+    });
+    stream.push({ type: 'delta', text: 'a' });
+    await waitFor(() => expect(result.current.components[0]?.code).toBe('a'));
+    const before = setItem.mock.calls.length;
+
+    stream.push({ type: 'delta', text: 'b' });
+    stream.push({ type: 'delta', text: 'c' });
+    await waitFor(() => expect(result.current.components[0].code).toBe('abc'));
+    expect(setItem.mock.calls.length).toBe(before);
+
+    stream.push({ type: 'done', code: 'final' });
+    stream.close();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    // 완료되면 저장 대상이 바뀌므로 한 번 저장한다.
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1);
+    setItem.mockRestore();
+  });
+
   it('생성 중인 컴포넌트는 localStorage에 저장하지 않는다', async () => {
     const stream = controlledStream();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body: stream.body }));

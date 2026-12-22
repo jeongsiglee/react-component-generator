@@ -1,9 +1,11 @@
 import { stripCodeFences, ensureRenderCall } from './generator';
 import { withModelFallback } from './fallback';
+import { validateGenerateRequest, type Provider } from './validate';
 import {
   readSSEData,
   anthropicDelta,
   anthropicTruncated,
+  anthropicError,
   googleDelta,
   encodeEvent,
   type StreamEvent,
@@ -62,7 +64,6 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
-type Provider = 'anthropic' | 'google';
 
 const ENV_KEYS: Record<Provider, string | undefined> = {
   anthropic: process.env.ANTHROPIC_API_KEY,
@@ -147,7 +148,7 @@ async function callGoogle(prompt: string, apiKey: string): Promise<string> {
 
 interface Upstream {
   body: ReadableStream<Uint8Array>;
-  parse: (data: string) => { text: string; truncated: boolean };
+  parse: (data: string) => { text: string; truncated: boolean; error?: string | null };
 }
 
 async function openAnthropicStream(
@@ -177,7 +178,11 @@ async function openAnthropicStream(
   }
   return {
     body: response.body,
-    parse: (data) => ({ text: anthropicDelta(data), truncated: anthropicTruncated(data) }),
+    parse: (data) => ({
+      text: anthropicDelta(data),
+      truncated: anthropicTruncated(data),
+      error: anthropicError(data),
+    }),
   };
 }
 
@@ -218,6 +223,34 @@ function friendlyError(message: string): string {
   return message;
 }
 
+/** 요청 본문을 검증하고 사용할 API 키를 정한다. 실패하면 바로 돌려줄 400 응답을 담아 반환한다. */
+async function readGenerateRequest(
+  req: Request,
+): Promise<{ response: Response } | { prompt: string; provider: Provider; key: string }> {
+  const bad = (error: string) => ({
+    response: Response.json({ error }, { status: 400, headers: CORS_HEADERS }),
+  });
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return bad('요청 본문이 올바른 JSON이 아닙니다.');
+  }
+
+  const result = validateGenerateRequest(body);
+  if (!result.ok) return bad(result.error);
+
+  const { prompt, apiKey, provider } = result.value;
+  const key = resolveApiKey(provider, apiKey);
+  if (!key) {
+    return bad(
+      `API key is required. Set ${provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'GOOGLE_API_KEY'} in .env or enter it manually.`,
+    );
+  }
+  return { prompt, provider, key };
+}
+
 function streamGeneration(prompt: string, provider: Provider, apiKey: string): Response {
   let cancelled = false;
   // 클라이언트가 끊으면 업스트림 요청도 중단해 불필요한 토큰 비용을 막는다.
@@ -239,7 +272,9 @@ function streamGeneration(prompt: string, provider: Provider, apiKey: string): R
         let full = '';
         for await (const data of readSSEData(upstream.body)) {
           if (cancelled) return;
-          const { text, truncated } = upstream.parse(data);
+          const { text, truncated, error } = upstream.parse(data);
+          // 스트림 중간의 error 이벤트를 놓치면 부분 응답이 done으로 확정된다.
+          if (error) throw new Error(error);
           if (text) {
             full += text;
             send({ type: 'delta', text });
@@ -294,52 +329,16 @@ const server = Bun.serve({
     }
 
     if (req.method === 'POST' && url.pathname === '/api/generate/stream') {
-      let body: { prompt?: string; apiKey?: string; provider?: Provider };
-      try {
-        body = await req.json();
-      } catch {
-        return Response.json({ error: 'Invalid JSON body' }, { status: 400, headers: CORS_HEADERS });
-      }
-
-      const { prompt, apiKey, provider = 'anthropic' } = body;
-      const resolvedKey = resolveApiKey(provider, apiKey);
-
-      if (!resolvedKey) {
-        return Response.json(
-          { error: `API key is required. Set ${provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'GOOGLE_API_KEY'} in .env or enter it manually.` },
-          { status: 400, headers: CORS_HEADERS }
-        );
-      }
-      if (!prompt) {
-        return Response.json({ error: 'Prompt is required' }, { status: 400, headers: CORS_HEADERS });
-      }
-
-      return streamGeneration(prompt, provider, resolvedKey);
+      const parsed = await readGenerateRequest(req);
+      if ('response' in parsed) return parsed.response;
+      return streamGeneration(parsed.prompt, parsed.provider, parsed.key);
     }
 
     if (req.method === 'POST' && url.pathname === '/api/generate') {
       try {
-        const { prompt, apiKey, provider = 'anthropic' } = (await req.json()) as {
-          prompt: string;
-          apiKey?: string;
-          provider?: Provider;
-        };
-
-        const resolvedKey = resolveApiKey(provider, apiKey);
-
-        if (!resolvedKey) {
-          return Response.json(
-            { error: `API key is required. Set ${provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'GOOGLE_API_KEY'} in .env or enter it manually.` },
-            { status: 400, headers: CORS_HEADERS }
-          );
-        }
-
-        if (!prompt) {
-          return Response.json(
-            { error: 'Prompt is required' },
-            { status: 400, headers: CORS_HEADERS }
-          );
-        }
+        const parsed = await readGenerateRequest(req);
+        if ('response' in parsed) return parsed.response;
+        const { prompt, provider, key: resolvedKey } = parsed;
 
         const text =
           provider === 'google'

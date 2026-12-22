@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { readSSEData, anthropicDelta, anthropicTruncated, googleDelta, encodeEvent } from './stream';
+import {
+  readSSEData,
+  anthropicDelta,
+  anthropicTruncated,
+  anthropicError,
+  googleDelta,
+  encodeEvent,
+} from './stream';
 
 function streamOf(...chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -75,6 +82,25 @@ describe('anthropicTruncated', () => {
     expect(anthropicTruncated(end)).toBe(false);
     expect(anthropicTruncated(JSON.stringify({ type: 'message_start' }))).toBe(false);
     expect(anthropicTruncated('not json')).toBe(false);
+  });
+});
+
+describe('anthropicError', () => {
+  it('스트림 중간의 error 이벤트에서 오류 메시지를 꺼낸다', () => {
+    const data = JSON.stringify({
+      type: 'error',
+      error: { type: 'overloaded_error', message: 'Overloaded' },
+    });
+    expect(anthropicError(data)).toBe('Overloaded');
+  });
+
+  it('error가 아닌 이벤트나 깨진 데이터는 null이다', () => {
+    expect(anthropicError(JSON.stringify({ type: 'message_start' }))).toBeNull();
+    expect(anthropicError('not json')).toBeNull();
+  });
+
+  it('메시지가 없는 error 이벤트도 일반 안내를 돌려준다', () => {
+    expect(anthropicError(JSON.stringify({ type: 'error' }))).toBe('Claude 응답 중 오류가 발생했습니다.');
   });
 });
 

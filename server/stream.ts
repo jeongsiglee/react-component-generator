@@ -59,6 +59,19 @@ export function anthropicTruncated(data: string): boolean {
   }
 }
 
+/** 스트림 중간에 오는 error 이벤트(과부하 등)에서 오류 메시지를 꺼낸다. 오류가 아니면 null. */
+export function anthropicError(data: string): string | null {
+  try {
+    const event = JSON.parse(data) as { type?: string; error?: { message?: string } };
+    if (event.type === 'error') {
+      return event.error?.message || 'Claude 응답 중 오류가 발생했습니다.';
+    }
+  } catch {
+    // 깨진 이벤트는 오류로 보지 않는다.
+  }
+  return null;
+}
+
 export function googleDelta(data: string): { text: string; truncated: boolean } {
   try {
     const event = JSON.parse(data) as {

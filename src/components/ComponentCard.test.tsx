@@ -56,11 +56,17 @@ describe('ComponentCard 탭 전환', () => {
     expect(tab('코드')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('생성 중에 사용자가 미리보기 탭을 눌러도 완료 시점에 강제로 바꾸지 않고 미리보기를 유지한다', async () => {
+  it('생성 중에는 미완성 코드를 컴파일하지 않도록 미리보기 탭이 비활성이다', async () => {
     const user = userEvent.setup();
-    const { update } = renderCard({ ...base, status: 'streaming' });
+    renderCard({ ...base, status: 'streaming' });
+    expect(tab('미리보기')).toBeDisabled();
     await user.click(tab('미리보기'));
+    expect(tab('코드')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('생성이 끝나면 미리보기 탭이 다시 활성화된다', () => {
+    const { update } = renderCard({ ...base, status: 'streaming' });
     update({ ...base, status: 'done' });
-    expect(tab('미리보기')).toHaveAttribute('aria-pressed', 'true');
+    expect(tab('미리보기')).toBeEnabled();
   });
 });

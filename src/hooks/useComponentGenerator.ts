@@ -29,12 +29,18 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
   // 요청이 겹쳐도 마지막 요청이 끝날 때까지 로딩 상태를 유지하기 위한 진행 중 요청 수.
   const pending = useRef(0);
 
+  // 마지막으로 저장한 목록. 스트리밍 중 delta마다 같은 내용을 다시 직렬화하지 않기 위해 둔다.
+  const lastSaved = useRef<GeneratedComponent[] | null>(null);
+
   useEffect(() => {
     // 생성 중인 미완성 컴포넌트는 저장하지 않는다.
-    writeStorage(
-      STORAGE_KEY,
-      components.filter((c) => c.status !== 'streaming'),
-    );
+    const persistable = components.filter((c) => c.status !== 'streaming');
+    const prev = lastSaved.current;
+    if (prev && prev.length === persistable.length && prev.every((c, i) => c === persistable[i])) {
+      return;
+    }
+    lastSaved.current = persistable;
+    writeStorage(STORAGE_KEY, persistable);
   }, [components]);
 
   const generate = useCallback(async (prompt: string, apiKey: string | undefined, provider: Provider) => {
