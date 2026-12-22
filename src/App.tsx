@@ -4,6 +4,7 @@ import { ComponentCard } from './components/ComponentCard';
 import { useComponentGenerator } from './hooks/useComponentGenerator';
 import { usePersistentState } from './hooks/usePersistentState';
 import { addToHistory } from './utils/promptHistory';
+import { validatePrompt } from './utils/validatePrompt';
 import type { Provider } from './types';
 import './App.css';
 
@@ -40,6 +41,11 @@ function App() {
       setNotice(
         `${PROVIDER_CONFIG[provider].label} API 키가 없습니다. 왼쪽에 키를 입력하거나 .env에 설정하세요.`,
       );
+      return;
+    }
+    const check = validatePrompt(prompt);
+    if (!check.valid) {
+      setNotice(check.error ?? '프롬프트가 올바르지 않습니다.');
       return;
     }
     setNotice('');
@@ -138,7 +144,7 @@ function App() {
             </div>
           )}
 
-          {isLoading && (
+          {isLoading && !components.some((c) => c.status === 'streaming') && (
             <div className="loading-sheet" role="status">
               <p className="loading-prompt">
                 <span>{pendingPrompt}</span>
