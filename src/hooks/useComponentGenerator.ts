@@ -1,6 +1,7 @@
-import { useState, useCallback, useEffect } from 'react';
-import type { GeneratedComponent, Provider } from '../types';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import type { ComponentStatus, GeneratedComponent, Provider, StreamEvent } from '../types';
 import { readStorage, writeStorage } from '../utils/storage';
+import { readNdjson } from '../utils/ndjson';
 
 const STORAGE_KEY = 'rcg:components';
 
@@ -25,41 +26,74 @@ export function useComponentGenerator(): UseComponentGeneratorReturn {
   const [components, setComponents] = useState<GeneratedComponent[]>(loadComponents);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 요청이 겹쳐도 마지막 요청이 끝날 때까지 로딩 상태를 유지하기 위한 진행 중 요청 수.
+  const pending = useRef(0);
 
   useEffect(() => {
-    writeStorage(STORAGE_KEY, components);
+    // 생성 중인 미완성 컴포넌트는 저장하지 않는다.
+    writeStorage(
+      STORAGE_KEY,
+      components.filter((c) => c.status !== 'streaming'),
+    );
   }, [components]);
 
   const generate = useCallback(async (prompt: string, apiKey: string | undefined, provider: Provider) => {
+    pending.current += 1;
     setIsLoading(true);
     setError(null);
 
+    // 첫 델타가 오면 생성 중 컴포넌트를 만들고, 이후 같은 id의 코드를 갱신한다.
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let started = false;
+    let streamed = '';
+
+    const upsert = (code: string, status: ComponentStatus) => {
+      if (!started) {
+        started = true;
+        const created: GeneratedComponent = { id, prompt, code, status, createdAt: new Date() };
+        setComponents((prev) => [created, ...prev]);
+      } else {
+        setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, code, status } : c)));
+      }
+    };
+
     try {
-      const res = await fetch('/api/generate', {
+      const res = await fetch('/api/generate/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, ...(apiKey && { apiKey }), provider }),
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
+      if (!res.ok || !res.body) {
+        const data = await res.json().catch(() => ({}));
         throw new Error(data.error || 'Failed to generate component');
       }
 
-      const newComponent: GeneratedComponent = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        prompt,
-        code: data.code,
-        createdAt: new Date(),
-      };
+      let finished = false;
+      for await (const event of readNdjson<StreamEvent>(res.body)) {
+        if (event.type === 'delta') {
+          streamed += event.text;
+          upsert(streamed, 'streaming');
+        } else if (event.type === 'done') {
+          upsert(event.code, 'done');
+          finished = true;
+        } else if (event.type === 'error') {
+          throw new Error(event.error);
+        }
+      }
 
-      setComponents((prev) => [newComponent, ...prev]);
+      if (!finished) {
+        throw new Error('응답이 중간에 끊겼습니다. 다시 시도해주세요.');
+      }
     } catch (err) {
+      if (started) {
+        setComponents((prev) => prev.filter((c) => c.id !== id));
+      }
       const message = err instanceof Error ? err.message : 'Unknown error';
       setError(message);
     } finally {
-      setIsLoading(false);
+      pending.current -= 1;
+      if (pending.current === 0) setIsLoading(false);
     }
   }, []);
 

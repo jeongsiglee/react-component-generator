@@ -13,8 +13,19 @@ interface ComponentCardProps {
 type Tab = 'preview' | 'code';
 
 export function ComponentCard({ component, onRemove, onRegenerate, isLoading }: ComponentCardProps) {
-  const [activeTab, setActiveTab] = useState<Tab>('preview');
+  const [activeTab, setActiveTab] = useState<Tab>(
+    component.status === 'streaming' ? 'code' : 'preview',
+  );
   const [previewKey, setPreviewKey] = useState(0);
+
+  // 생성 중이던 컴포넌트가 완료되면 미리보기 탭으로 전환한다.
+  const [prevStatus, setPrevStatus] = useState(component.status);
+  if (prevStatus !== component.status) {
+    setPrevStatus(component.status);
+    if (prevStatus === 'streaming' && component.status !== 'streaming') {
+      setActiveTab('preview');
+    }
+  }
   const createdAt = component.createdAt.toLocaleTimeString('ko-KR', {
     hour: '2-digit',
     minute: '2-digit',

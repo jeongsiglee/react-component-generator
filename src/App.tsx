@@ -138,7 +138,7 @@ function App() {
             </div>
           )}
 
-          {isLoading && (
+          {isLoading && !components.some((c) => c.status === 'streaming') && (
             <div className="loading-sheet" role="status">
               <p className="loading-prompt">
                 <span>{pendingPrompt}</span>
