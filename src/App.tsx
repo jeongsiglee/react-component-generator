@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { PromptInput } from './components/PromptInput';
 import { ComponentCard } from './components/ComponentCard';
 import { useComponentGenerator } from './hooks/useComponentGenerator';
+import { usePersistentState } from './hooks/usePersistentState';
+import { addToHistory } from './utils/promptHistory';
 import type { Provider } from './types';
 import './App.css';
 
@@ -11,9 +13,10 @@ const PROVIDER_CONFIG = {
 } as const;
 
 function App() {
-  const [apiKey, setApiKey] = useState('');
+  const [apiKey, setApiKey] = usePersistentState('rcg:apiKey', '');
   const [showKey, setShowKey] = useState(false);
-  const [provider, setProvider] = useState<Provider>('google');
+  const [provider, setProvider] = usePersistentState<Provider>('rcg:provider', 'google');
+  const [history, setHistory] = usePersistentState<string[]>('rcg:history', []);
   const [notice, setNotice] = useState('');
   const [pendingPrompt, setPendingPrompt] = useState('');
   const [envKeys, setEnvKeys] = useState<Record<Provider, boolean>>({
@@ -41,6 +44,7 @@ function App() {
     }
     setNotice('');
     setPendingPrompt(prompt);
+    setHistory((prev) => addToHistory(prev, prompt));
     generate(prompt, apiKey || undefined, provider);
   };
 
@@ -116,7 +120,7 @@ function App() {
       </aside>
 
       <main className="main">
-        <PromptInput onGenerate={handleGenerate} isLoading={isLoading} />
+        <PromptInput onGenerate={handleGenerate} isLoading={isLoading} history={history} />
 
         {message && (
           <div className="message" role="alert">
